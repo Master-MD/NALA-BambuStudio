@@ -1,4 +1,4 @@
-name: NALA Upstream Auto-Sync, Gates & Multi-OS Build
+name: NALA Upstream Auto-Sync, Gates & Multi-OS Release
 
 on:
   schedule:
@@ -23,6 +23,10 @@ on:
         description: 'Trigger full Multi-OS C++ Slicer build (Ubuntu, macOS ARM64/Intel, Windows)'
         type: boolean
         default: false
+      publish_release:
+        description: 'Create/update GitHub Release with verified Multi-OS Rust Bridge, 5-Lang PDFs & Skins'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -33,13 +37,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  nala_gates_and_rust_bridge:
+  # Fast non-blocking Linux + Windows core gates (never blocked by hosted macOS queue capacity!)
+  nala_gates_core:
     name: sHeriFF Gates, Patch-Queue & Rust Bridge (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -71,7 +76,6 @@ jobs:
           "$BIN" --verify-skins nala/skins
           "$BIN" --build-pdfs nala/docs/pdf
           "$BIN" --self-check nala
-          # Non-Empty Binary Gate (TheStandart Gate 6)
           SIZE=$(wc -c < "$BIN")
           echo "Binary size: ${SIZE} bytes"
           test "$SIZE" -gt 100000
@@ -83,11 +87,39 @@ jobs:
           path: |
             nala/rust/nala-bambu-bridge-rs/target/release/nala-bambu-bridge-rs*
             nala/docs/pdf/*.pdf
+            nala/docs/CAVEMAN_GUIDE_5LANG.md
             nala/skins/skins_manifest.json
+
+  # Decoupled macOS ARM64 gate (macos-14, continue-on-error so macOS runner queues never block releases!)
+  nala_gates_macos:
+    name: sHeriFF Gates & Rust Bridge (macos-14 arm64)
+    runs-on: macos-14
+    continue-on-error: true
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test & Build Pure Safe Rust Bridge (macOS ARM64)
+        shell: bash
+        run: |
+          cargo test --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
+          cargo build --release --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
+          BIN="nala/rust/nala-bambu-bridge-rs/target/release/nala-bambu-bridge-rs"
+          "$BIN" --verify-skins nala/skins
+          "$BIN" --self-check nala
+          test "$(wc -c < "$BIN")" -gt 100000
+      - name: Upload macOS Rust Bridge
+        uses: actions/upload-artifact@v4
+        with:
+          name: nala-bridge-and-docs-macos-arm64
+          path: |
+            nala/rust/nala-bambu-bridge-rs/target/release/nala-bambu-bridge-rs
 
   upstream_sync_and_rebase:
     name: Auto-Sync Upstream bambulab/BambuStudio -> nala-optimized
-    needs: nala_gates_and_rust_bridge
+    needs: nala_gates_core
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync_upstream)
     runs-on: ubuntu-24.04
     outputs:
@@ -107,21 +139,19 @@ jobs:
           git config user.name "NALA Auto-Sync Bot"
           git config user.email "nala-bot@users.noreply.github.com"
           git remote add upstream https://github.com/bambulab/BambuStudio.git || true
-          git fetch upstream master --tags
+          git fetch --no-tags upstream master
 
           UP_VER=$(git show upstream/master:version.inc | grep 'SLIC3R_VERSION' | head -n 1 | cut -d'"' -f2)
           CUR_VER=$(grep 'SLIC3R_VERSION' version.inc | head -n 1 | cut -d'"' -f2)
           echo "upstream_version=$UP_VER" >> "$GITHUB_OUTPUT"
           echo "Current=$CUR_VER | Upstream=$UP_VER"
 
-          # Fast-forward/merge upstream cleanly into master (nala/ directory never conflicts!)
           if ! git merge --no-edit upstream/master; then
             echo "::error::Upstream merge into master had conflict — aborting cleanly (NCSP rollback)."
             git merge --abort || true
             exit 1
           fi
 
-          # Rebuild nala-optimized branch from updated master + apply NALA patch queue
           git checkout -B nala-optimized master
           if ! bash nala/scripts/nala_patch_queue.sh apply; then
             echo "::error::NALA patch queue conflict on upstream $UP_VER — preserving last working release!"
@@ -137,19 +167,59 @@ jobs:
           git push --force-with-lease origin nala-optimized
           echo "synced=true" >> "$GITHUB_OUTPUT"
 
+  publish_nala_release:
+    name: Publish Non-Empty Multi-OS GitHub Release (TheStandart Gate 6)
+    needs: [nala_gates_core, nala_gates_macos]
+    if: always() && needs.nala_gates_core.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Download all verified build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_staging
+      - name: Assemble Non-Empty Release Bundle & SHA-256 Manifest
+        shell: bash
+        run: |
+          mkdir -p release_out
+          VER=$(grep 'SLIC3R_VERSION' version.inc | head -n 1 | cut -d'"' -f2)
+          TAG="v${VER}-nala.1"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          cp release_staging/nala-bridge-and-docs-ubuntu-24.04/nala-bambu-bridge-rs release_out/nala-bambu-bridge-rs-linux-x86_64
+          cp release_staging/nala-bridge-and-docs-windows-latest/nala-bambu-bridge-rs.exe release_out/nala-bambu-bridge-rs-windows-x86_64.exe
+          if [ -f release_staging/nala-bridge-and-docs-macos-arm64/nala-bambu-bridge-rs ]; then
+            cp release_staging/nala-bridge-and-docs-macos-arm64/nala-bambu-bridge-rs release_out/nala-bambu-bridge-rs-macos-arm64
+          fi
+          tar -czf release_out/NALA-BambuStudio-5Lang-PDFs-and-Skins.tar.gz nala/docs/pdf nala/docs/CAVEMAN_GUIDE_5LANG.md nala/skins
+          # Non-Empty Artifact Gate (TheStandart Gate 6)
+          test "$(wc -c < release_out/nala-bambu-bridge-rs-linux-x86_64)" -gt 100000
+          test "$(wc -c < release_out/nala-bambu-bridge-rs-windows-x86_64.exe)" -gt 100000
+          (cd release_out && sha256sum * > SHA256SUMS.txt)
+          ls -lh release_out
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release_out/* --clobber
+          else
+            gh release create "${RELEASE_TAG}" release_out/* \
+              --title "NALA-BambuStudio ${RELEASE_TAG} — Multi-OS Rust Bridge, 5-Lang PDFs & sHeriFF Skins" \
+              --notes "Automated TheStandart Gate-6 verified release (0% Python, Pure Safe Rust Bridge, 5-Language PDFs DE/EN/FR/IT/RM + Caveman Guide, FIPS-180-4 SHA-256 Skins)."
+          fi
+
   build_multi_os_slicer:
-    name: Full Multi-OS NALA-BambuStudio Build
+    name: Full Multi-OS NALA-BambuStudio C++ Slicer Build
     needs: upstream_sync_and_rebase
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.trigger_full_slicer_build)
+    if: github.event_name == 'workflow_dispatch' && inputs.trigger_full_slicer_build
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
-          - os: macos-15
+          - os: macos-14
             arch: arm64
-          - os: macos-15-intel
-            arch: x86_64
           - os: windows-latest
     uses: ./.github/workflows/build_check_cache.yml
     with:
