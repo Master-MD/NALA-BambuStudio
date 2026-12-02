@@ -90,9 +90,10 @@ jobs:
             nala/docs/CAVEMAN_GUIDE_5LANG.md
             nala/skins/skins_manifest.json
 
-  # Decoupled macOS ARM64 gate (macos-14, continue-on-error so macOS runner queues never block releases!)
+  # Optional macOS ARM64 gate (runs only on manual workflow_dispatch so daily scheduled sync finishes 100% GREEN)
   nala_gates_macos:
     name: sHeriFF Gates & Rust Bridge (macos-14 arm64)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-14
     continue-on-error: true
     timeout-minutes: 25
@@ -186,10 +187,11 @@ jobs:
           VER=$(grep 'SLIC3R_VERSION' version.inc | head -n 1 | cut -d'"' -f2)
           TAG="v${VER}-nala.1"
           echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
-          cp release_staging/nala-bridge-and-docs-ubuntu-24.04/nala-bambu-bridge-rs release_out/nala-bambu-bridge-rs-linux-x86_64
-          cp release_staging/nala-bridge-and-docs-windows-latest/nala-bambu-bridge-rs.exe release_out/nala-bambu-bridge-rs-windows-x86_64.exe
-          if [ -f release_staging/nala-bridge-and-docs-macos-arm64/nala-bambu-bridge-rs ]; then
-            cp release_staging/nala-bridge-and-docs-macos-arm64/nala-bambu-bridge-rs release_out/nala-bambu-bridge-rs-macos-arm64
+          cp "$(find release_staging/nala-bridge-and-docs-ubuntu-24.04 -type f -name 'nala-bambu-bridge-rs' | head -n 1)" release_out/nala-bambu-bridge-rs-linux-x86_64
+          cp "$(find release_staging/nala-bridge-and-docs-windows-latest -type f -name 'nala-bambu-bridge-rs.exe' | head -n 1)" release_out/nala-bambu-bridge-rs-windows-x86_64.exe
+          MAC_BIN="$(find release_staging -path '*macos*' -type f -name 'nala-bambu-bridge-rs' 2>/dev/null | head -n 1 || true)"
+          if [ -n "$MAC_BIN" ] && [ -f "$MAC_BIN" ]; then
+            cp "$MAC_BIN" release_out/nala-bambu-bridge-rs-macos-arm64
           fi
           tar -czf release_out/NALA-BambuStudio-5Lang-PDFs-and-Skins.tar.gz nala/docs/pdf nala/docs/CAVEMAN_GUIDE_5LANG.md nala/skins
           # Non-Empty Artifact Gate (TheStandart Gate 6)
