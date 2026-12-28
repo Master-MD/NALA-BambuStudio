@@ -21,7 +21,8 @@ cargo test --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
 cargo build --release --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
 BRIDGE="nala/rust/nala-bambu-bridge-rs/target/release/nala-bambu-bridge-rs"
 
-echo "=== [3/5] Verify sHeriFF Skins (BS-03) & 5-Language PDFs (BS-05) ==="
+echo "=== [3/5] Verify sHeriFF Zero-PII Gate (BS-10), Skins (BS-03) & 5-Language PDFs (BS-05) ==="
+"$BRIDGE" --sheriff-pii-gate .
 "$BRIDGE" --verify-skins nala/skins
 "$BRIDGE" --build-pdfs nala/docs/pdf
 if command -v msgfmt >/dev/null 2>&1; then

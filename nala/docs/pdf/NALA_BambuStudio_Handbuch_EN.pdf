@@ -16,7 +16,7 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
 endobj
 6 0 obj
-<< /Length 2701 >>
+<< /Length 2713 >>
 stream
 0.04 0.06 0.09 rg 0 748 595 94 re f
 0.06 0.72 0.50 rg 0 744 595 4 re f
@@ -51,7 +51,7 @@ BT /F2 12 Tf 42 465 Td (5. NALA Filamentrix Rust Bridge & 5 Languages \(BS-05 / 
 BT /F1 9.5 Tf 50 449 Td (- Full 5-language parity: DE, FR, IT, RM \(Romansh\), EN plus 100% offline PDF manuals.) Tj ET
 BT /F1 9.5 Tf 50 436 Td (- Pure Safe Rust IPC bridge \(127.0.0.1:18766\) connecting slicing telemetry to Filamentrix \(:18765\).) Tj ET
 0.88 0.90 0.93 RG 0.5 w 42 44 m 553 44 l S
-BT /F1 8 Tf 0.42 0.46 0.52 rg 42 30 Td (NALA-BambuStudio Phase 1 v1.0 | TheStandart & NCSP v2.5 | AGPLv3 | 100% Offline PDF - 0% Tracking) Tj ET
+BT /F1 8 Tf 0.42 0.46 0.52 rg 42 30 Td (NALA-BambuStudio v02.09.02.65-nala.2 | TheStandart & NCSP v2.5 | sHeriFF Zero-PII | AGPLv3 | 100% Offline PDF) Tj ET
 
 endstream
 endobj
@@ -67,5 +67,5 @@ xref
 trailer
 << /Size 7 /Root 1 0 R >>
 startxref
-3209
+3221
 %%EOF

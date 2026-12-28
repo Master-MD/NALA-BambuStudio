@@ -126,7 +126,7 @@ fn write_http_response(stream: &mut TcpStream, status: &str, body: &str) {
          X-Content-Type-Options: nosniff\r\n\
          X-Frame-Options: SAMEORIGIN\r\n\
          Referrer-Policy: no-referrer\r\n\
-         X-NALA-Version: 1.0.0-bambustudio-phase1\r\n\
+         X-NALA-Version: 1.1.0-bambustudio-v02.09.02.65\r\n\
          Connection: close\r\n\r\n{}",
         status,
         body.len(),
@@ -181,7 +181,7 @@ pub fn serve_local_bridge(bind_port: u16, filamentrix_port: u16) -> Result<(), S
                 let mode = std::env::var("NALA_NETWORK_MODE").unwrap_or_else(|_| "compat".to_string());
                 let skin = std::env::var("NALA_SKIN").unwrap_or_else(|_| "nala-obsidian".to_string());
                 let body = format!(
-                    r#"{{"ok":true,"service":"nala-bambu-bridge-rs","version":"1.0.0","agplv3_ipc_isolated":true,"filamentrix_reachable":{},"bambu_conf_detected":{},"network_mode":"{}","active_skin":"{}"}}"#,
+                    r#"{{"ok":true,"service":"nala-bambu-bridge-rs","version":"1.1.0","upstream_base":"02.09.02.65","agplv3_ipc_isolated":true,"sheriff_pii_gate":true,"threemf_guard":true,"filamentrix_reachable":{},"bambu_conf_detected":{},"network_mode":"{}","active_skin":"{}"}}"#,
                     fil_ok,
                     conf_found,
                     json_escape(&mode),

@@ -67,12 +67,13 @@ jobs:
           cargo test --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
           cargo build --release --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
 
-      - name: Run sHeriFF Skin-Guard, 5-PDF & Zero-PII Self-Check
+      - name: Run sHeriFF Zero-PII Gate, Skin-Guard & 5-PDF Self-Check
         shell: bash
         run: |
           EXT=""
           if [[ "$RUNNER_OS" == "Windows" ]]; then EXT=".exe"; fi
           BIN="nala/rust/nala-bambu-bridge-rs/target/release/nala-bambu-bridge-rs${EXT}"
+          "$BIN" --sheriff-pii-gate .
           "$BIN" --verify-skins nala/skins
           "$BIN" --build-pdfs nala/docs/pdf
           "$BIN" --self-check nala
@@ -108,6 +109,7 @@ jobs:
           cargo test --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
           cargo build --release --manifest-path nala/rust/nala-bambu-bridge-rs/Cargo.toml
           BIN="nala/rust/nala-bambu-bridge-rs/target/release/nala-bambu-bridge-rs"
+          "$BIN" --sheriff-pii-gate .
           "$BIN" --verify-skins nala/skins
           "$BIN" --self-check nala
           test "$(wc -c < "$BIN")" -gt 100000
@@ -133,25 +135,42 @@ jobs:
           fetch-depth: 0
           ref: master
 
-      - name: Fetch bambulab/BambuStudio & Apply NALA Patch-Queue
+      - name: Fetch bambulab/BambuStudio (Master + Latest Release Tag) & Apply NALA Patch-Queue
         id: sync
         shell: bash
         run: |
-          git config user.name "NALA Auto-Sync Bot"
-          git config user.email "nala-bot@users.noreply.github.com"
+          git config user.name "Master-MD"
+          git config user.email "Master-MD@users.noreply.github.com"
           git remote add upstream https://github.com/bambulab/BambuStudio.git || true
           git fetch --no-tags upstream master
 
-          UP_VER=$(git show upstream/master:version.inc | grep 'SLIC3R_VERSION' | head -n 1 | cut -d'"' -f2)
-          CUR_VER=$(grep 'SLIC3R_VERSION' version.inc | head -n 1 | cut -d'"' -f2)
-          echo "upstream_version=$UP_VER" >> "$GITHUB_OUTPUT"
-          echo "Current=$CUR_VER | Upstream=$UP_VER"
+          # Dual-Source Sync (BS-09): Also check latest official public release tag (e.g. v02.09.02.65 on release/ branches)
+          LATEST_TAG=$(curl -fsSL https://api.github.com/repos/bambulab/BambuStudio/releases/latest \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name',''))" 2>/dev/null || true)
+          echo "Latest upstream release tag: ${LATEST_TAG:-none}"
 
-          if ! git merge --no-edit upstream/master; then
-            echo "::error::Upstream merge into master had conflict — aborting cleanly (NCSP rollback)."
+          if ! git merge --no-edit --signoff upstream/master; then
+            echo "::error::Upstream master merge had conflict — aborting cleanly (NCSP rollback)."
             git merge --abort || true
             exit 1
           fi
+
+          if [[ -n "$LATEST_TAG" ]]; then
+            git fetch upstream "refs/tags/${LATEST_TAG}:refs/tags/${LATEST_TAG}" --no-tags || true
+            if git rev-parse "${LATEST_TAG}^{commit}" >/dev/null 2>&1; then
+              if ! git merge-base --is-ancestor "${LATEST_TAG}^{commit}" HEAD; then
+                echo "Merging newer official release tag ${LATEST_TAG} into master..."
+                if ! git merge --no-edit --signoff "${LATEST_TAG}"; then
+                  echo "::warning::Release tag ${LATEST_TAG} had merge conflict — rolling back tag merge and keeping master clean."
+                  git merge --abort || true
+                fi
+              fi
+            fi
+          fi
+
+          UP_VER=$(grep 'SLIC3R_VERSION' version.inc | head -n 1 | cut -d'"' -f2)
+          echo "upstream_version=$UP_VER" >> "$GITHUB_OUTPUT"
+          echo "Synced SLIC3R_VERSION=$UP_VER"
 
           git checkout -B nala-optimized master
           if ! bash nala/scripts/nala_patch_queue.sh apply; then
@@ -162,7 +181,7 @@ jobs:
 
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "chore(nala): auto-sync upstream BambuStudio ${UP_VER} + apply NALA Phase 1 patches"
+            git commit --signoff -m "chore(nala): auto-sync upstream BambuStudio ${UP_VER} + apply NALA patches"
           fi
           git push origin master
           git push --force-with-lease origin nala-optimized
@@ -185,7 +204,7 @@ jobs:
         run: |
           mkdir -p release_out
           VER=$(grep 'SLIC3R_VERSION' version.inc | head -n 1 | cut -d'"' -f2)
-          TAG="v${VER}-nala.1"
+          TAG="v${VER}-nala.2"
           echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
           cp "$(find release_staging/nala-bridge-and-docs-ubuntu-24.04 -type f -name 'nala-bambu-bridge-rs' | head -n 1)" release_out/nala-bambu-bridge-rs-linux-x86_64
           cp "$(find release_staging/nala-bridge-and-docs-windows-latest -type f -name 'nala-bambu-bridge-rs.exe' | head -n 1)" release_out/nala-bambu-bridge-rs-windows-x86_64.exe

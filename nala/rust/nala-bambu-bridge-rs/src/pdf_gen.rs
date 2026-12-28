@@ -84,7 +84,7 @@ pub fn build_pdf_document(title: &str, subtitle: &str, sections: &[(&str, &[&str
 
     // Footer bar
     stream.push_str("0.88 0.90 0.93 RG 0.5 w 42 44 m 553 44 l S\n");
-    stream.push_str("BT /F1 8 Tf 0.42 0.46 0.52 rg 42 30 Td (NALA-BambuStudio Phase 1 v1.0 | TheStandart & NCSP v2.5 | AGPLv3 | 100% Offline PDF - 0% Tracking) Tj ET\n");
+    stream.push_str("BT /F1 8 Tf 0.42 0.46 0.52 rg 42 30 Td (NALA-BambuStudio v02.09.02.65-nala.2 | TheStandart & NCSP v2.5 | sHeriFF Zero-PII | AGPLv3 | 100% Offline PDF) Tj ET\n");
 
     let stream_bytes = stream.as_bytes();
     let mut pdf = Vec::with_capacity(stream_bytes.len() + 2048);

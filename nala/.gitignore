@@ -1,0 +1,4 @@
+.DS_Store
+*.bak
+*.tmp
+rust/nala-bambu-bridge-rs/target/

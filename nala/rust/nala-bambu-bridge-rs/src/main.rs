@@ -5,25 +5,29 @@
 mod filamentrix_ipc;
 mod pdf_gen;
 mod sha256;
+mod sheriff_pii_guard;
 mod skin_guard;
+mod threemf_guard;
 
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const VERSION: &str = "1.0.0-nala-bambustudio-phase1";
+const VERSION: &str = "1.1.0-nala-bambustudio-v02.09.02.65";
 
 fn print_usage() {
     println!("nala-bambu-bridge-rs v{}", VERSION);
     println!("Usage:");
-    println!("  --version                        Print version");
-    println!("  --self-check <nala_dir>          Run NCSP v2.5 & sHeriFF integrity self-check");
-    println!("  --seal-skins <skins_dir>         Audit & seal *.nala-skin.json with SHA-256");
-    println!("  --verify-skins <skins_dir>       Verify skins against skins_manifest.json");
-    println!("  --emit-skin-css <skin_file>      Emit sanitized CSS custom properties for WebViews");
-    println!("  --build-pdfs <out_dir>           Generate 5-language offline PDFs (DE/FR/IT/RM/EN)");
-    println!("  --hash-plugin <plugin_path>      Compute SHA-256 pin for libbambu_networking");
-    println!("  --probe-startup-log <log_path>   Parse BambuStudio [perf] startup trace log");
+    println!("  --version                         Print version");
+    println!("  --self-check <nala_dir>           Run NCSP v2.5 & sHeriFF integrity self-check");
+    println!("  --sheriff-pii-gate <repo_root>    Scan NALA files for 0% PII, IPs & API keys (blocking gate)");
+    println!("  --inspect-3mf <file.3mf>          sHeriFF SEC-03 path-traversal & ZIP-bomb audit + metadata");
+    println!("  --seal-skins <skins_dir>          Audit & seal *.nala-skin.json with SHA-256");
+    println!("  --verify-skins <skins_dir>        Verify skins against skins_manifest.json");
+    println!("  --emit-skin-css <skin_file>       Emit sanitized CSS custom properties for WebViews");
+    println!("  --build-pdfs <out_dir>            Generate 5-language offline PDFs (DE/FR/IT/RM/EN)");
+    println!("  --hash-plugin <plugin_path>       Compute SHA-256 pin for libbambu_networking");
+    println!("  --probe-startup-log <log_path>    Parse BambuStudio [perf] startup trace log");
     println!("  --serve [port] [filamentrix_port] Run localhost-only IPC bridge (default 18766 -> 18765)");
 }
 
@@ -38,6 +42,53 @@ fn main() -> ExitCode {
         "--version" => {
             println!("nala-bambu-bridge-rs {}", VERSION);
             ExitCode::SUCCESS
+        }
+        "--sheriff-pii-gate" => {
+            let root = PathBuf::from(args.get(2).map(String::as_str).unwrap_or("."));
+            match sheriff_pii_guard::run_repo_pii_gate(&root) {
+                Ok((scanned, findings)) if findings.is_empty() => {
+                    println!(
+                        r#"{{"ok":true,"gate":"sHeriFF-Zero-PII-v1.1","files_scanned":{},"findings":0}}"#,
+                        scanned
+                    );
+                    ExitCode::SUCCESS
+                }
+                Ok((scanned, findings)) => {
+                    eprintln!(
+                        "[sHeriFF VETO] {} PII/Secret findings across {} scanned files!",
+                        findings.len(),
+                        scanned
+                    );
+                    for f in findings.iter().take(20) {
+                        eprintln!("  - {}:{} [{}] {}", f.file, f.line, f.rule, f.preview);
+                    }
+                    ExitCode::FAILURE
+                }
+                Err(e) => {
+                    eprintln!("[ERR] {}", e);
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "--inspect-3mf" => {
+            let Some(file) = args.get(2) else {
+                eprintln!("[ERR] Missing <file.3mf>");
+                return ExitCode::FAILURE;
+            };
+            match threemf_guard::inspect_3mf_file(&PathBuf::from(file)) {
+                Ok(rep) => {
+                    println!("{}", threemf_guard::report_to_json(&rep));
+                    if rep.ok {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    }
+                }
+                Err(e) => {
+                    eprintln!("[ERR] {}", e);
+                    ExitCode::FAILURE
+                }
+            }
         }
         "--seal-skins" => {
             let dir = PathBuf::from(args.get(2).map(String::as_str).unwrap_or("nala/skins"));
