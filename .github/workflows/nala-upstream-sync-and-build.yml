@@ -93,9 +93,9 @@ jobs:
 
   # Optional macOS ARM64 gate (runs only on manual workflow_dispatch so daily scheduled sync finishes 100% GREEN)
   nala_gates_macos:
-    name: sHeriFF Gates & Rust Bridge (macos-14 arm64)
+    name: sHeriFF Gates & Rust Bridge (macos-15 arm64)
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-14
+    runs-on: macos-15
     continue-on-error: true
     timeout-minutes: 25
     steps:
@@ -239,7 +239,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-          - os: macos-14
+          - os: macos-15
             arch: arm64
           - os: windows-latest
     uses: ./.github/workflows/build_check_cache.yml
